@@ -19,10 +19,5 @@
     "noUncheckedSideEffectImports": true,
     "resolveJsonModule": true
   },
-  "include": ["src"],
-  "exclude": [
-    "src/sw.js",
-    "src/scene/SolarSystem.ts",
-    "src/scene/constellation"
-  ]
+  "include": ["src"]
 }
