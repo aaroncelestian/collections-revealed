@@ -2,14 +2,14 @@ import * as THREE from 'three'
 import { Line2 } from 'three/addons/lines/Line2.js'
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
-import { BOULBY, SEARLES } from './places'
+import { BOULBY, SEARLES, faceGlobe, lonLatToVec3 } from './places'
+import { atmosphereShell, starfield } from './space'
 import { buildWorldTextures } from './worldTexture'
 import type { GlobePhase } from '../beats/types'
 
-const DEG = Math.PI / 180
 const GLOBE_R = 1
 
-/** Metres of real rock per world unit in the shaft, so 1,100 m is 110 units. */
+/** Meters of real rock per world unit in the shaft, so 1,100 m is 110 units. */
 const SHAFT_M_PER_UNIT = 10
 const SHAFT_DEPTH_M = 1100
 const SHAFT_UNITS = SHAFT_DEPTH_M / SHAFT_M_PER_UNIT
@@ -35,11 +35,46 @@ const PLUNGE_END_DISTANCE = 1.18
  */
 const SHAFT_SECONDS = 30
 
+/** How fast the camera closes on a phase's altitude. Lower is slower. */
+const APPROACH_RATE = 2.1
+
+/** Stage time for the California → England flight path to draw. */
+const ARC_SECONDS = 4.2
+
+/**
+ * Map arc-draw progress onto a globe turn that hangs on the mid-Atlantic.
+ *
+ * A plain Searles→Boulby slerp keyed 1:1 still spends most of the flight
+ * looking along the chord (California already on the limb, path foreshortened
+ * into a straight line). Dwelling near the midpoint keeps the bow face-on
+ * while the line grows, then finishes the turn onto England as it lands.
+ */
+function arcTurn(progress: number): number {
+  const p = THREE.MathUtils.clamp(progress, 0, 1)
+  if (p <= 0.35) {
+    const t = p / 0.35
+    return 0.5 * (t * t * (3 - 2 * t))
+  }
+  if (p <= 0.65) return 0.5
+  const t = (p - 0.65) / 0.35
+  return 0.5 + 0.5 * (t * t * (3 - 2 * t))
+}
+
 interface PhasePose {
-  /** Camera distance from globe centre. */
+  /** Camera distance from globe center. */
   distance: number
   lonLat: [number, number] | null
   spin: boolean
+  /** Jump here on arrival, then travel to `distance`. */
+  from?: number
+  /**
+   * Run `from` → `distance` as a timed pull instead of the default approach.
+   * Apparent size goes as one over distance, so an exponential approach spends
+   * all its picture in the first half-second and then creeps. Stepping the
+   * distance geometrically over a fixed time is what makes a long climb read
+   * as one steady pull.
+   */
+  pullSeconds?: number
 }
 
 /**
@@ -50,32 +85,22 @@ interface PhasePose {
 const GLOBE_POSES: Record<string, PhasePose> = {
   world: { distance: 3.3, lonLat: [-70, 20], spin: true },
   searles: { distance: 2.55, lonLat: SEARLES, spin: false },
-  arc: { distance: 3.0, lonLat: null, spin: false },
+  // Pulled out a touch so both ends of the flight stay on the ball while it turns.
+  arc: { distance: 3.25, lonLat: null, spin: false },
   'boulby-surface': { distance: 2.5, lonLat: BOULBY, spin: false },
+  /**
+   * The closing pull-back. Opens with the planet overfilling the frame, the
+   * Boulby pin still on it, and backs off slowly until Earth is a ball in
+   * space — where `SolarSystem` picks the same ball up and keeps going.
+   *
+   * Held still rather than spun: the hand-over to the solar system is a
+   * cross-dissolve between two Earths, and they have to face the same way.
+   */
+  'earth-out': { distance: 14, from: 1.9, lonLat: BOULBY, spin: false, pullSeconds: 6 },
 }
 
-function lonLatToVec3(lon: number, lat: number, r = GLOBE_R): THREE.Vector3 {
-  const phi = (90 - lat) * DEG
-  const theta = (lon + 180) * DEG
-  return new THREE.Vector3(
-    -r * Math.sin(phi) * Math.cos(theta),
-    r * Math.cos(phi),
-    r * Math.sin(phi) * Math.sin(theta)
-  )
-}
-
-/**
- * Rotation that swings a lon/lat round to face the camera with north up.
- * Done as two steps because `setFromUnitVectors` alone leaves arbitrary roll,
- * which reads as the planet lolling sideways.
- */
-function orientationFor(lon: number, lat: number): THREE.Quaternion {
-  const target = lonLatToVec3(lon, lat).normalize()
-  const q = new THREE.Quaternion().setFromUnitVectors(target, new THREE.Vector3(0, 0, 1))
-  const north = new THREE.Vector3(0, 1, 0).applyQuaternion(q)
-  const roll = Math.atan2(north.x, north.y)
-  return q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), roll))
-}
+/** Distance the closing pull-back ends on, for the solar system to match. */
+export const EARTH_OUT_DISTANCE = GLOBE_POSES['earth-out'].distance
 
 /** Procedural sedimentary strata, with the Permian salt seam near the bottom. */
 function strataTexture(): THREE.CanvasTexture {
@@ -130,7 +155,7 @@ function saltTexture(): THREE.CanvasTexture {
   }
 
   // Crystalline blotching. A smooth wall at a constant distance from a single
-  // lamp renders as one flat colour, so the surface has to carry the interest.
+  // lamp renders as one flat color, so the surface has to carry the interest.
   for (let i = 0; i < 1600; i++) {
     const v = Math.floor(196 + rand() * 58)
     ctx.fillStyle = `rgba(${v}, ${v - 6}, ${v - 22}, ${0.06 + rand() * 0.16})`
@@ -156,6 +181,12 @@ function saltTexture(): THREE.CanvasTexture {
 
 export interface GlobeDiveHandle {
   setPhase: (phase: GlobePhase) => void
+  /**
+   * Current camera altitude in globe radii. The closing dissolve into the
+   * solar system needs it: the press can land while the pull-back is still
+   * easing, and the Earth it hands over to has to be the same size.
+   */
+  cameraDistance: () => number
   setVisible: (visible: boolean) => void
   setRendering: (on: boolean) => void
   resize: () => void
@@ -164,13 +195,13 @@ export interface GlobeDiveHandle {
 
 export interface GlobeDiveOptions {
   /** Fired every frame during the shaft descent with the current depth. */
-  onDepth?: (metres: number | null) => void
+  onDepth?: (meters: number | null) => void
   /** Full-screen element used to hide the scene swap at the top of the shaft. */
   fadeEl?: HTMLElement
 }
 
 /**
- * Searles Lake to a kilometre under the North Sea, in one continuous move.
+ * Searles Lake to a kilometer under the North Sea, in one continuous move.
  *
  * Two scenes share one renderer: a vector globe for the surface journey, and a
  * procedural shaft for the descent. The swap is hidden behind a short DOM fade
@@ -202,7 +233,7 @@ export function startGlobeDive(
   const earth = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_R, 128, 96), earthMat)
   globeGroup.add(earth)
 
-  globeScene.add(atmosphere())
+  globeScene.add(atmosphereShell(GLOBE_R))
   globeScene.add(starfield(1400))
 
   // Faint enough to read as a map graticule rather than a wireframe. It stays
@@ -369,7 +400,7 @@ export function startGlobeDive(
   // Almost no fill. What the headlamp does not reach stays black.
   const SHAFT_AMBIENT = 0.1
   const SHAFT_LAMP = 3.4
-  // Cold blue-grey in the shaft, warm and pale once the salt is in shot.
+  // Cold blue-gray in the shaft, warm and pale once the salt is in shot.
   const AMBIENT_ROCK = new THREE.Color(0x6d7f92)
   const AMBIENT_SALT = new THREE.Color(0xe4ded0)
   const ambient = new THREE.AmbientLight(0x6d7f92, SHAFT_AMBIENT)
@@ -386,8 +417,13 @@ export function startGlobeDive(
 
   let distance = GLOBE_POSES.world.distance
   let targetDistance = distance
-  const quat = orientationFor(GLOBE_POSES.world.lonLat![0], GLOBE_POSES.world.lonLat![1])
+  let pullSeconds = 0
+  let pullElapsed = 0
+  let pullFrom = distance
+  const quat = faceGlobe(GLOBE_POSES.world.lonLat![0], GLOBE_POSES.world.lonLat![1])
   const targetQuat = quat.clone()
+  const arcFromQuat = new THREE.Quaternion()
+  const arcToQuat = new THREE.Quaternion()
   globeGroup.quaternion.copy(quat)
   let spin = true
 
@@ -400,6 +436,7 @@ export function startGlobeDive(
   let shaftRunning = false
   let seamProgress = 0
   let seamRunning = false
+  let modeTimer: number | null = null
 
   const clock = new THREE.Clock()
 
@@ -454,9 +491,27 @@ export function startGlobeDive(
     seamRunning = false
   }
 
+  /**
+   * Apply a queued return to the globe now.
+   *
+   * The swap back is held behind a short fade, and a press landing inside that
+   * window would otherwise read a stale `mode`: asking for the shaft while the
+   * old one is still nominally up skips the whole descent.
+   */
+  function flushModeSwitch() {
+    if (modeTimer === null) return
+    window.clearTimeout(modeTimer)
+    modeTimer = null
+    mode = 'globe'
+    seamProgress = 0
+    seamRunning = false
+    fade(0, 200)
+  }
+
   function setPhase(next: GlobePhase) {
     if (next === phase) return
     phase = next
+    flushModeSwitch()
 
     if (next === 'seam') {
       // Presenter has moved on. Wherever the fall had got to, be at the bottom.
@@ -495,7 +550,8 @@ export function startGlobeDive(
 
     if (mode !== 'globe') {
       fade(1, 220)
-      window.setTimeout(() => {
+      modeTimer = window.setTimeout(() => {
+        modeTimer = null
         if (disposed) return
         mode = 'globe'
         seamProgress = 0
@@ -507,14 +563,22 @@ export function startGlobeDive(
     const pose = GLOBE_POSES[next]
     if (!pose) return
     targetDistance = pose.distance
+    if (pose.from !== undefined) distance = pose.from
+    pullFrom = distance
+    pullSeconds = pose.pullSeconds ?? 0
+    pullElapsed = 0
     spin = pose.spin
-    if (pose.lonLat) targetQuat.copy(orientationFor(pose.lonLat[0], pose.lonLat[1]))
+    if (pose.lonLat) targetQuat.copy(faceGlobe(pose.lonLat[0], pose.lonLat[1]))
+    // A pose that jumps its altitude is a cut, not a flight, so it jumps its
+    // facing too. Slerping instead would whip the globe round at surface
+    // range, under the dissolve, where the turn is all the room can see.
+    if (pose.from !== undefined) quat.copy(targetQuat)
 
     // The flight path belongs to the flight and to the landing, nothing else.
     // Stepping back, or jumping to an earlier act with a digit key, has to
     // clear it — otherwise Act 2 opens with the route to England already drawn
     // across the Pacific, giving away a reveal that is still six minutes out.
-    if (next !== 'arc' && next !== 'boulby-surface') {
+    if (next !== 'arc' && next !== 'boulby-surface' && next !== 'earth-out') {
       arcProgress = 0
       arcRunning = false
       drawArc(0)
@@ -528,8 +592,12 @@ export function startGlobeDive(
       arcMat.opacity = ARC_OPACITY
       arcHead.visible = true
       boulbyPin.visible = false
-      // The globe turns to England at exactly the pace the arc draws.
-      targetQuat.copy(orientationFor(BOULBY[0], BOULBY[1]))
+      // Capture the facing we leave on (Searles after the countdown) and aim
+      // for England. updateGlobe drives the turn off arc progress so the
+      // mid-Atlantic hang and the growing path stay locked together.
+      arcFromQuat.copy(quat)
+      arcToQuat.copy(faceGlobe(BOULBY[0], BOULBY[1]))
+      targetQuat.copy(arcToQuat)
     }
     if (next === 'boulby-surface') {
       arcProgress = 1
@@ -537,6 +605,18 @@ export function startGlobeDive(
       drawArc(arcPoints.length)
       arcHead.visible = false
       boulbyPin.visible = true
+    }
+    // Closing pull-back: face Boulby, keep its pin, hide Searles so the room
+    // reads the zoom-out as leaving the mine, not California.
+    if (next === 'earth-out') {
+      arcProgress = 0
+      arcRunning = false
+      drawArc(0)
+      arcHead.visible = false
+      boulbyPin.visible = true
+      searlesPin.visible = false
+    } else {
+      searlesPin.visible = true
     }
   }
 
@@ -546,19 +626,24 @@ export function startGlobeDive(
     }
 
     if (arcRunning) {
-      arcProgress = Math.min(1, arcProgress + dt / 3.6)
+      arcProgress = Math.min(1, arcProgress + dt / ARC_SECONDS)
       const count = Math.max(2, Math.floor(arcProgress * ARC_SEGMENTS))
       drawArc(count)
       arcHead.position.copy(arcPoints[Math.min(count, arcPoints.length - 1)])
+      // Turn with the path, not ahead of it: the free approach slerp used to
+      // park on England in ~1.5s while the line still had two seconds to go.
+      quat.slerpQuaternions(arcFromQuat, arcToQuat, arcTurn(arcProgress))
       if (arcProgress >= 1) {
         arcRunning = false
         arcHead.visible = false
         boulbyPin.visible = true
+        quat.copy(arcToQuat)
       }
+    } else {
+      const ease = 1 - Math.exp(-APPROACH_RATE * dt)
+      quat.slerp(targetQuat, ease)
     }
 
-    const ease = 1 - Math.exp(-2.1 * dt)
-    quat.slerp(targetQuat, ease)
     globeGroup.quaternion.copy(quat)
     camera.up.set(0, 1, 0)
 
@@ -592,7 +677,14 @@ export function startGlobeDive(
         fade(0, 700)
       }
     } else {
-      distance += (targetDistance - distance) * ease
+      if (pullSeconds > 0) {
+        pullElapsed = Math.min(pullSeconds, pullElapsed + dt)
+        const p = pullElapsed / pullSeconds
+        const e = p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2
+        distance = pullFrom * (targetDistance / pullFrom) ** e
+      } else {
+        distance += (targetDistance - distance) * (1 - Math.exp(-APPROACH_RATE * dt))
+      }
       camera.position.set(0, 0, distance)
       camera.lookAt(0, 0, 0)
       camera.fov = 42
@@ -698,12 +790,16 @@ export function startGlobeDive(
 
   return {
     setPhase,
+    cameraDistance: () => distance,
     setVisible(next: boolean) {
       visible = next
       canvas.style.opacity = next ? '1' : '0'
       if (next) resize()
       if (!next) {
         options.onDepth?.(null)
+        // Same for a queued scene swap: its fade would otherwise sit black over
+        // whichever scene the next beat brings up.
+        flushModeSwitch()
         // The plunge drives the full-screen cover a frame at a time, and it
         // stops being ticked the moment this scene is routed away from. Jumping
         // acts mid-fall would otherwise leave the next beat behind black.
@@ -719,101 +815,11 @@ export function startGlobeDive(
     resize,
     dispose() {
       disposed = true
+      if (modeTimer !== null) window.clearTimeout(modeTimer)
       window.removeEventListener('resize', resize)
       renderer.dispose()
     },
   }
-}
-
-/**
- * Rim glow standing in for an atmosphere.
- *
- * Drawn on the inside of a slightly larger sphere and brightened towards the
- * silhouette, so the planet gets a lit edge instead of a hard cut against the
- * black stage. Cheap, and it is the difference between a sphere and a world.
- */
-function atmosphere(): THREE.Mesh {
-  return new THREE.Mesh(
-    // Only the sliver between this radius and the planet is ever visible, so
-    // the shell stays tight. Wider and it separates into a blue ring orbiting
-    // the Earth rather than sitting on it.
-    new THREE.SphereGeometry(GLOBE_R * 1.09, 64, 48),
-    new THREE.ShaderMaterial({
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: {
-        uColor: { value: new THREE.Color(0x5e9fdc) },
-        uPower: { value: 2.2 },
-        uStrength: { value: 0.75 },
-      },
-      vertexShader: `
-        varying vec3 vNormalW;
-        varying vec3 vViewW;
-        void main() {
-          vec4 world = modelMatrix * vec4(position, 1.0);
-          vNormalW = normalize(mat3(modelMatrix) * normal);
-          vViewW = normalize(cameraPosition - world.xyz);
-          gl_Position = projectionMatrix * viewMatrix * world;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uColor;
-        uniform float uPower;
-        uniform float uStrength;
-        varying vec3 vNormalW;
-        varying vec3 vViewW;
-        void main() {
-          // Back faces, so the normal points inward and has to be flipped
-          // before measuring how close to grazing we are.
-          float rim = 1.0 - abs(dot(normalize(-vNormalW), normalize(vViewW)));
-          float a = pow(clamp(rim, 0.0, 1.0), uPower) * uStrength;
-          gl_FragColor = vec4(uColor * a, a);
-        }
-      `,
-    })
-  )
-}
-
-/** Sparse stars, so the black around the planet reads as space, not as a void. */
-function starfield(count: number): THREE.Points {
-  const positions = new Float32Array(count * 3)
-  const colors = new Float32Array(count * 3)
-  let seed = 90210
-  const rand = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff
-    return seed / 0x7fffffff
-  }
-
-  for (let i = 0; i < count; i++) {
-    // Even spread over the sphere: cosine-distributed latitude, not uniform,
-    // or the stars bunch at the poles.
-    const u = rand() * 2 - 1
-    const theta = rand() * Math.PI * 2
-    const r = 120 + rand() * 60
-    const s = Math.sqrt(1 - u * u)
-    positions.set([r * s * Math.cos(theta), r * u, r * s * Math.sin(theta)], i * 3)
-
-    const warm = 0.72 + rand() * 0.28
-    colors.set([warm, warm * (0.92 + rand() * 0.08), warm * (0.88 + rand() * 0.12)], i * 3)
-  }
-
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-
-  return new THREE.Points(
-    geo,
-    new THREE.PointsMaterial({
-      size: 1.5,
-      sizeAttenuation: false,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.7,
-      depthWrite: false,
-    })
-  )
 }
 
 /**

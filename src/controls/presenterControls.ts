@@ -5,7 +5,7 @@ export type PresenterCommand =
   | { type: 'toggle-hud' }
   | { type: 'toggle-timer' }
   | { type: 'reset-timer' }
-  | { type: 'force-fallback' }
+  | { type: 'toggle-fullscreen' }
 
 type Listener = (command: PresenterCommand) => void
 
@@ -69,7 +69,7 @@ export function bindPresenterControls(onCommand: Listener): () => void {
     }
 
     if (key === 'f' || key === 'F') {
-      onCommand({ type: 'force-fallback' })
+      onCommand({ type: 'toggle-fullscreen' })
     }
   }
 

@@ -17,6 +17,7 @@ export class OverlayManager {
   readonly cue: InteractionCue
 
   private readonly copyEl: HTMLElement
+  private readonly titleEl: HTMLElement
   private readonly labelsEl: HTMLElement
   private readonly photoLayer: HTMLElement
   private readonly photoImg: HTMLImageElement
@@ -24,9 +25,6 @@ export class OverlayManager {
   private readonly video: HTMLVideoElement
   private readonly youtubeFrame: HTMLElement
   private readonly captionsEl: HTMLElement
-  private readonly fallbackLayer: HTMLElement
-  private readonly fallbackImg: HTMLImageElement
-  private readonly fallbackCopy: HTMLElement
   private readonly depthEl: HTMLElement
   private readonly depthValue: HTMLElement
   private readonly zoom: ZoomStack
@@ -34,11 +32,22 @@ export class OverlayManager {
   private readonly diagram: RainShadowDiagram
 
   private labelTimers: number[] = []
-  private degraded = false
+  /** Bumped on every render, so work that had to await can tell it is stale. */
+  private renderToken = 0
   private currentVideoSrc: string | null = null
+  private copyTimer: number | null = null
+  private copyKey = ''
+  private copyShown = false
+  private titleKey = ''
+  private titleShown = false
+  /** Prior beat stage — detects the zoom-ladder → microbe-clip handoff. */
+  private lastStage: string | null = null
+  private onVideoCanPlay: (() => void) | null = null
+  private onVideoError: ((ev: Event) => void) | null = null
 
   constructor() {
     this.copyEl = el('beat-copy')
+    this.titleEl = el('title-card')
     this.labelsEl = el('beat-labels')
     this.photoLayer = el('photo-layer')
     this.photoImg = el('photo-image') as HTMLImageElement
@@ -46,9 +55,6 @@ export class OverlayManager {
     this.video = el('beat-video') as HTMLVideoElement
     this.youtubeFrame = el('youtube-frame')
     this.captionsEl = el('video-captions')
-    this.fallbackLayer = el('fallback-layer')
-    this.fallbackImg = el('fallback-image') as HTMLImageElement
-    this.fallbackCopy = el('fallback-copy')
     this.depthEl = el('depth-readout')
     this.depthValue = this.depthEl.querySelector('.depth-value') as HTMLElement
 
@@ -71,36 +77,123 @@ export class OverlayManager {
     }
   }
 
+  /**
+   * Same for the stills. A layer is shown as soon as its `src` is set, so a
+   * picture fetched on the keypress that needs it shows as an empty stage
+   * until it arrives — which is exactly what a fast advance does.
+   */
+  preloadImages(srcs: Array<string | undefined>) {
+    for (const src of new Set(srcs.filter((s): s is string => Boolean(s)))) {
+      const probe = new Image()
+      probe.decoding = 'async'
+      probe.src = src
+    }
+  }
+
   render(frame: BeatFrame) {
     const { beat } = frame
     this.clearTransient()
-
-    if (this.degraded) {
-      this.enterDegradedMode(beat)
-      return
-    }
-
-    this.fallbackLayer.hidden = true
+    const token = ++this.renderToken
 
     const videoActive = Boolean(beat.videoSrc || beat.youtubeId) && frame.playVideo
     const stage = beat.stage
 
     this.anchor.set(beat.anchor ?? 'hidden', beat.fit ?? 'contain')
 
+    const zoomToVideo =
+      this.lastStage === 'zoom' && stage === 'video' && videoActive
+
     this.setPhoto(frame, stage === 'photo' && !videoActive)
-    this.setZoom(frame, stage === 'zoom')
     this.setDiagram(frame, stage === 'diagram')
     this.setCompare(frame, stage === 'compare')
-    void this.setVideo(frame, videoActive)
 
+    if (zoomToVideo) {
+      // Keep the inclusion frame up and punch into the microbe clip.
+      void this.handoffZoomToVideo(frame, token)
+    } else {
+      this.setZoom(frame, stage === 'zoom')
+      void this.setVideo(frame, videoActive, token)
+    }
+
+    // Compare parks its subject on the right; keep the line from running wide.
+    this.copyEl.classList.toggle('is-beside', stage === 'compare')
+
+    this.setTitleCard(frame)
     this.setCopy(frame)
     this.setLabels(frame)
+    this.lastStage = stage
+  }
+
+  /** Fluid-inclusions ladder → bacteria clip: zoom in, then dissolve. */
+  private async handoffZoomToVideo(frame: BeatFrame, token: number) {
+    void this.setVideo(frame, true, token)
+    await this.waitForVideoFrame(token)
+    if (token !== this.renderToken) return
+    await this.zoom.punchIntoVideo()
+  }
+
+  /** Don't drop the zoom plate onto a still-black <video>. */
+  private waitForVideoFrame(token: number, ms = 1200): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || token !== this.renderToken) {
+        resolve()
+        return
+      }
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        this.video.removeEventListener('loadeddata', done)
+        window.clearTimeout(timer)
+        resolve()
+      }
+      const timer = window.setTimeout(done, ms)
+      this.video.addEventListener('loadeddata', done)
+    })
   }
 
   // ── Layers ────────────────────────────────────────────────────────────
 
+  private setTitleCard(frame: BeatFrame) {
+    const card = frame.titleCard
+    if (!card) {
+      this.titleKey = ''
+      this.titleShown = false
+      this.titleEl.hidden = true
+      this.titleEl.classList.remove('is-visible')
+      this.titleEl.innerHTML = ''
+      return
+    }
+
+    const eyebrow = card.eyebrow
+      ? `<span class="title-eyebrow">${escapeHtml(card.eyebrow)}</span>`
+      : ''
+    const html = `${eyebrow}<span class="title-name">${escapeHtml(card.title)}</span><span class="title-byline">${escapeHtml(card.byline)}</span>`
+
+    this.titleEl.hidden = false
+    this.titleEl.innerHTML = html
+
+    // Same contract as the copy line: a repaint of the plate already on
+    // screen must not replay its fade.
+    if (html === this.titleKey) {
+      if (this.titleShown) this.titleEl.classList.add('is-visible')
+      return
+    }
+
+    this.titleKey = html
+    this.titleShown = false
+    this.titleEl.classList.remove('is-visible')
+    requestAnimationFrame(() => {
+      this.titleShown = true
+      this.titleEl.classList.add('is-visible')
+    })
+  }
+
   private setCopy(frame: BeatFrame) {
     if (!frame.headline) {
+      this.clearCopyTimer()
+      this.copyKey = ''
+      this.copyShown = false
       this.copyEl.hidden = true
       this.copyEl.classList.remove('is-visible')
       this.copyEl.innerHTML = ''
@@ -110,9 +203,40 @@ export class OverlayManager {
     const support = frame.supporting
       ? `<span class="supporting">${escapeHtml(frame.supporting)}</span>`
       : ''
+    const html = `${escapeHtml(frame.headline)}${support}`
+    const delay = frame.copyDelayMs ?? 0
+    const key = `${delay}\0${html}`
+
     this.copyEl.hidden = false
-    this.copyEl.innerHTML = `${escapeHtml(frame.headline)}${support}`
-    requestAnimationFrame(() => this.copyEl.classList.add('is-visible'))
+    this.copyEl.innerHTML = html
+
+    // A repaint of the line already on screen must not restart the wait.
+    if (key === this.copyKey) {
+      if (this.copyShown) this.copyEl.classList.add('is-visible')
+      return
+    }
+
+    this.clearCopyTimer()
+    this.copyKey = key
+    this.copyShown = false
+    this.copyEl.classList.remove('is-visible')
+
+    const show = () => {
+      this.copyShown = true
+      this.copyTimer = null
+      this.copyEl.classList.add('is-visible')
+    }
+    if (delay > 0) {
+      this.copyTimer = window.setTimeout(show, delay)
+      return
+    }
+    requestAnimationFrame(show)
+  }
+
+  private clearCopyTimer() {
+    if (this.copyTimer === null) return
+    window.clearTimeout(this.copyTimer)
+    this.copyTimer = null
   }
 
   private setLabels(frame: BeatFrame) {
@@ -146,7 +270,6 @@ export class OverlayManager {
     this.photoImg.alt = frame.photoAlt ?? ''
     this.photoImg.onerror = () => {
       setLayerVisible(this.photoLayer, false)
-      if (frame.beat.fallbackSrc) this.enterDegradedMode(frame.beat)
     }
     if (this.photoImg.getAttribute('src') !== frame.photoSrc) {
       this.photoImg.src = frame.photoSrc
@@ -173,7 +296,7 @@ export class OverlayManager {
     this.compare.show(frame.comparePhase)
   }
 
-  private async setVideo(frame: BeatFrame, active: boolean) {
+  private async setVideo(frame: BeatFrame, active: boolean, token: number) {
     const { beat } = frame
 
     if (!active) {
@@ -201,16 +324,19 @@ export class OverlayManager {
     this.youtubeFrame.hidden = true
     this.youtubeFrame.innerHTML = ''
     this.video.hidden = false
+    this.video.playsInline = true
 
     // Only reload when the clip actually changes, so a caption step does not
     // restart the film from the top.
     if (this.currentVideoSrc !== beat.videoSrc) {
+      this.unbindVideoWaiters()
       this.currentVideoSrc = beat.videoSrc ?? null
       this.video.src = beat.videoSrc!
       this.video.poster = beat.poster ?? ''
       this.video.loop = !beat.audio
       this.setCaptionTrack(beat)
-      this.video.currentTime = 0
+      // A seek before HAVE_METADATA aborts the load in some browsers and
+      // was tearing the clip down before the first frame. New src starts at 0.
     }
 
     // The keypress that got us here is the user gesture browsers require
@@ -218,24 +344,88 @@ export class OverlayManager {
     this.video.muted = !beat.audio
     this.video.volume = 1
 
+    this.bindVideoErrorFallback(frame, token)
+    await this.tryPlay(token, frame)
+  }
+
+  private async tryPlay(token: number, frame: BeatFrame, fromCanPlay = false): Promise<void> {
+    if (token !== this.renderToken) return
     try {
       await this.video.play()
-    } catch {
-      if (!this.video.muted) {
-        console.warn('[overlay] Sound blocked; retrying muted.')
-        this.video.muted = true
-        try {
-          await this.video.play()
+      return
+    } catch (err) {
+      if (token !== this.renderToken) return
+      const name = err instanceof DOMException ? err.name : ''
+      // Setting src / a later render aborts the in-flight play(). Leave the
+      // element alone — the newer play() or a canplay retry will pick it up.
+      if (name === 'AbortError') {
+        this.scheduleCanPlayRetry(token, frame)
+        return
+      }
+    }
+
+    if (!this.video.muted) {
+      console.warn('[overlay] Sound blocked; retrying muted.')
+      this.video.muted = true
+      try {
+        await this.video.play()
+        return
+      } catch (err) {
+        if (token !== this.renderToken) return
+        const name = err instanceof DOMException ? err.name : ''
+        if (name === 'AbortError') {
+          this.scheduleCanPlayRetry(token, frame)
           return
-        } catch {
-          /* fall through to the still */
         }
       }
-      console.warn('[overlay] Video would not play; holding on a still.')
+    }
+
+    if (!fromCanPlay && this.video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      this.scheduleCanPlayRetry(token, frame)
+      return
+    }
+
+    console.warn('[overlay] Video would not play.')
+  }
+
+  private scheduleCanPlayRetry(token: number, frame: BeatFrame) {
+    this.unbindCanPlay()
+    const onReady = () => {
+      this.unbindCanPlay()
+      void this.tryPlay(token, frame, true)
+    }
+    this.onVideoCanPlay = onReady
+    this.video.addEventListener('canplay', onReady)
+  }
+
+  private bindVideoErrorFallback(frame: BeatFrame, token: number) {
+    this.unbindError()
+    const onError = () => {
+      this.unbindError()
+      if (token !== this.renderToken) return
+      console.warn('[overlay] Video error', this.video.error)
       this.stopVideo()
       if (frame.photoSrc) this.setPhoto(frame, true)
-      else this.enterDegradedMode(beat)
     }
+    this.onVideoError = onError
+    this.video.addEventListener('error', onError)
+  }
+
+  private unbindCanPlay() {
+    if (!this.onVideoCanPlay) return
+    this.video.removeEventListener('canplay', this.onVideoCanPlay)
+    this.onVideoCanPlay = null
+  }
+
+  private unbindError() {
+    if (!this.onVideoError) return
+    this.video.removeEventListener('error', this.onVideoError)
+    this.onVideoError = null
+  }
+
+  private unbindVideoWaiters() {
+    this.unbindCanPlay()
+    this.unbindError()
   }
 
   private setCaptionTrack(beat: BeatDefinition) {
@@ -257,6 +447,7 @@ export class OverlayManager {
 
   private stopVideo() {
     if (this.currentVideoSrc === null && this.videoLayer.hidden) return
+    this.unbindVideoWaiters()
     this.video.pause()
     this.video.removeAttribute('src')
     this.video.load()
@@ -270,52 +461,13 @@ export class OverlayManager {
 
   // ── Depth readout ─────────────────────────────────────────────────────
 
-  setDepth(metres: number | null) {
-    if (metres === null) {
+  setDepth(meters: number | null) {
+    if (meters === null) {
       this.depthEl.hidden = true
       return
     }
     this.depthEl.hidden = false
-    this.depthValue.textContent = Math.round(metres).toLocaleString('en-US')
-  }
-
-  // ── Degrade path ──────────────────────────────────────────────────────
-
-  enterDegradedMode(beat: BeatDefinition) {
-    this.degraded = true
-    this.clearTransient()
-    this.hideAllRichLayers()
-    this.fallbackLayer.hidden = false
-    if (beat.fallbackSrc) {
-      this.fallbackImg.src = beat.fallbackSrc
-      this.fallbackImg.alt = beat.fallbackAlt ?? beat.title
-    } else {
-      this.fallbackImg.removeAttribute('src')
-      this.fallbackImg.alt = ''
-    }
-    this.fallbackCopy.textContent = beat.headline ?? beat.title
-  }
-
-  clearDegradedMode() {
-    this.degraded = false
-    this.fallbackLayer.hidden = true
-  }
-
-  get isDegraded() {
-    return this.degraded
-  }
-
-  private hideAllRichLayers() {
-    this.copyEl.hidden = true
-    this.labelsEl.hidden = true
-    this.copyEl.classList.remove('is-visible')
-    setLayerVisible(this.photoLayer, false)
-    this.anchor.set('hidden')
-    this.zoom.setVisible(false)
-    this.compare.setVisible(false)
-    this.diagram.setVisible(false)
-    this.setDepth(null)
-    this.stopVideo()
+    this.depthValue.textContent = Math.round(meters).toLocaleString('en-US')
   }
 
   private clearTransient() {
@@ -323,6 +475,7 @@ export class OverlayManager {
     for (const t of this.labelTimers) clearTimeout(t)
     this.labelTimers = []
     this.copyEl.classList.remove('is-visible')
+    this.titleEl.classList.remove('is-visible')
   }
 }
 

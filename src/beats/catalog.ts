@@ -5,51 +5,68 @@ export * from './types'
 
 const ANCHOR = '/assets/images/anchor-searles-halite.jpg'
 const ANCHOR_ALT =
-  'Pink halite cubes perched on a pink salt crust, Searles Lake, California'
+  'A close field of pink halite cubes grown on a pink salt crust, Searles Lake, California'
 
 /**
- * Zoom ladder. `fieldUm` is the true frame width in micrometres, derived from
- * the burned-in 100 um bar in each source micrograph — 01 is 3.2 mm across,
- * 04 is 424 um. Frames 03 and 04 are the same magnification (04 is a lateral
- * move to a cleaner inclusion field), so the ladder pushes 01 -> 02 -> 03 and
- * then holds.
+ * The anchor is a portrait macro on a landscape stage, so every beat that
+ * shows it fills the frame rather than letterboxing it. It is a field of
+ * crystals, not an object on a backdrop — the crop costs nothing and the
+ * full-bleed pink is what the closing line cashes in.
+ */
+const ANCHOR_FIT = 'cover' as const
+
+/**
+ * Zoom ladder, one shared picture.
+ *
+ * `fieldUm` is the true frame width, measured off the burned-in 100 µm bar.
+ * `xUm` / `yUm` place each frame in that same space (origin = top-left of
+ * frame 01). Frame 02 is locked to the right-hand side of the crystal in
+ * frame 01. Frames 03 and 04 are the same magnification; 04 is the measured
+ * shift down and left from 03, into a cleaner inclusion field. 03 itself is
+ * not a crop of 02 — the stage moved — so it is parked on the tube field
+ * the previous step was already aimed at and marked `crossfade`: the camera
+ * keeps pushing on 02 while 03 dissolves over it, because a cut to a different
+ * part of the crystal reads as a jump.
  */
 const ZOOM_LADDER: ZoomFrame[] = [
   {
     src: '/assets/images/zoom/halite-zoom-01.jpg',
     fieldUm: 3200,
-    alt: 'A single halite crystal under the microscope, about three millimetres across',
-    originX: 52,
-    originY: 46,
+    xUm: 0,
+    yUm: 0,
+    alt: 'A single halite crystal under the microscope, about three millimeters across',
   },
   {
     src: '/assets/images/zoom/halite-zoom-02.jpg',
-    fieldUm: 1111,
+    fieldUm: 1107,
+    xUm: 1741.6,
+    yUm: 1041.6,
     alt: 'Ranks of long tube-shaped fluid inclusions inside the crystal',
-    originX: 46,
-    originY: 42,
   },
   {
     src: '/assets/images/zoom/halite-zoom-03.jpg',
-    fieldUm: 424,
+    fieldUm: 432,
+    xUm: 2034.8,
+    yUm: 1228.3,
+    crossfade: true,
     alt: 'Close view of rectangular fluid inclusions in clear salt',
-    originX: 58,
-    originY: 44,
   },
   {
     src: '/assets/images/zoom/halite-zoom-04.jpg',
-    fieldUm: 424,
+    fieldUm: 431,
+    xUm: 1915.3,
+    yUm: 1440.5,
     alt: 'A dense field of tiny rectangular brine pockets sealed in halite',
-    originX: 62,
-    originY: 52,
   },
 ]
 
 /**
- * 18 beats, 7 acts, ~14:45 of stage time.
+ * 18 beats, 7 acts, ~16:05 of stage time (includes the cabinet pull-back).
  *
  * The Searles Lake crystal is the hub: it opens the talk, returns at every act
  * break, and closes it. Everything else is a departure from that one object.
+ * Act 1 names the rock only — what is sealed inside waits for the zoom and the
+ * microbe reveal.
  */
 const BEATS_RAW: BeatDefinition[] = [
   // ─── Act 1 · The Object ────────────────────────────────────────────────
@@ -58,51 +75,99 @@ const BEATS_RAW: BeatDefinition[] = [
     act: 'object',
     id: 'cold-open',
     title: 'Cold Open',
-    cue: 'Say nothing for five seconds. Let them look.',
-    ask: 'ASK: Something in this rock is alive. Hands up if you believe me. Count the room out loud.',
-    seconds: 55,
-    stage: 'anchor',
-    anchor: 'full',
-    scene: 'none',
-    fit: 'contain',
-    steps: [
-      {
-        label: 'Answer the show of hands',
-        headline: 'Something in here is alive.',
-        supporting: 'And it has been for a very long time.',
-        ask: 'SAY: the hands that went up were right.',
-      },
-    ],
-    fallbackSrc: ANCHOR,
-    fallbackAlt: ANCHOR_ALT,
-  },
-  {
-    index: 1,
-    act: 'object',
-    id: 'the-claim',
-    title: 'Name the Object',
-    cue: 'Name it plainly. Halite. Rock salt. From a lake in California.',
+    cue: 'Say nothing for five seconds. Let them look. Do not say what is inside.',
+    ask: 'ASK: Hands up if you think a rock can keep a secret. Count the room out loud.',
     seconds: 35,
     stage: 'anchor',
     anchor: 'full',
     scene: 'none',
-    fit: 'contain',
-    headline: 'Halite. Rock salt.',
-    supporting: 'Searles Lake, California.',
+    fit: ANCHOR_FIT,
+    titleCard: {
+      eyebrow: 'Collections Revealed',
+      title: 'Can a Rock Keep a Secret?',
+      byline: 'Aaron Celestian, PhD',
+    },
+  },
+  {
+    index: 1,
+    act: 'object',
+    id: 'cabinet-pull',
+    title: 'Pull Back',
+    cue: 'Halite close-up, then pull into the constellation, one drawer, the hall, and dive. Press after the plunge to start the intro film.',
+    seconds: 90,
+    stage: 'scene',
+    anchor: 'hidden',
+    scene: 'constellation',
+    scenePhase: 'peri',
+    headline: 'Halite',
+    supporting: 'sodium chloride',
     steps: [
       {
-        label: 'What it kept',
-        headline: 'Halite. Rock salt.',
-        supporting: 'It grew in a lake that dried up, and it kept a little of that lake inside.',
+        label: 'Constellation',
+        scenePhase: 'sky',
+        headline: 'Minerals are in nearly everything.',
+        supporting: undefined,
+      },
+      {
+        label: 'One drawer',
+        scenePhase: 'reveal',
+        headline: 'One drawer.',
+        supporting: undefined,
+      },
+      {
+        label: 'Cabinets',
+        scenePhase: 'cabinets',
+        headline: 'Not a warehouse.',
+        supporting: undefined,
+      },
+      {
+        label: 'Instrument',
+        scenePhase: 'instrument',
+        headline: '150,000 specimens. A materials library.',
+        supporting: undefined,
+      },
+      {
+        label: 'Dive',
+        scenePhase: 'dive',
+        headline: undefined,
+        supporting: undefined,
       },
     ],
-    fallbackSrc: ANCHOR,
-    fallbackAlt: ANCHOR_ALT,
+  },
+  // ─── Act 5 · The Reach (parked here as the intro) ──────────────────────
+  {
+    index: 2,
+    act: 'reach',
+    id: 'mars-film',
+    title: 'Searching for Life in Salt Crystals',
+    cue: 'The intro. Let the film play. Do not talk over it. Next press names the crystal.',
+    seconds: 135,
+    stage: 'video',
+    anchor: 'hidden',
+    scene: 'none',
+    // Burned-in narration text sits close to frame edges — never crop this one.
+    fit: 'contain',
+    videoSrc: '/assets/video/searching-for-life.mp4',
+    poster: '/assets/images/searching-for-life-poster.jpg',
+    audio: true,
+  },
+  {
+    index: 3,
+    act: 'object',
+    id: 'the-claim',
+    title: 'Name the Object',
+    cue: 'Name it plainly. Halite. Rock salt. Stop there — do not open the crystal yet.',
+    seconds: 20,
+    stage: 'anchor',
+    anchor: 'full',
+    scene: 'none',
+    fit: ANCHOR_FIT,
+    headline: 'Halite. Rock salt.',
   },
 
   // ─── Act 2 · The Place ─────────────────────────────────────────────────
   {
-    index: 2,
+    index: 4,
     act: 'place',
     id: 'where',
     title: 'Where is Searles Lake?',
@@ -112,6 +177,7 @@ const BEATS_RAW: BeatDefinition[] = [
     scene: 'globe',
     scenePhase: 'world',
     anchor: 'inset',
+    fit: ANCHOR_FIT,
     headline: 'Where is this from?',
     steps: [
       {
@@ -121,75 +187,60 @@ const BEATS_RAW: BeatDefinition[] = [
         supporting: 'Three hours north of where we are standing.',
       },
     ],
-    fallbackSrc: '/assets/stand-ins/searles-lakebed.svg',
-    fallbackAlt: 'Dry cracked lakebed below desert mountains',
   },
   {
-    index: 3,
+    index: 5,
     act: 'place',
-    id: 'why-dry',
-    title: 'Why is it dry?',
-    cue: 'Three beats: storms arrive, mountains take the rain, lake evaporates.',
-    seconds: 40,
-    stage: 'diagram',
-    diagram: 'rain-shadow',
-    diagramStage: 0,
-    // The diagram is dense enough on its own; the anchor inset fights its
-    // upper-right labels. Continuity is already carried by the beat before.
-    anchor: 'hidden',
-    scene: 'none',
-    headline: 'Why is it dry?',
-    steps: [
-      {
-        label: 'Storms arrive',
-        diagramStage: 1,
-        headline: 'Why is it dry?',
-        supporting: 'Storms roll in off the Pacific.',
-      },
-      {
-        label: 'Mountains take the rain',
-        diagramStage: 2,
-        headline: 'Why is it dry?',
-        supporting: 'The Sierra Nevada takes the rain before it ever gets there.',
-      },
-      {
-        label: 'Lake evaporates',
-        diagramStage: 3,
-        headline: 'So the lake dried up.',
-        supporting: 'What it left behind was salt. A lot of salt.',
-      },
-    ],
-    fallbackSrc: '/assets/stand-ins/searles-lakebed.svg',
-    fallbackAlt: 'Dry cracked lakebed below desert mountains',
-  },
-  {
-    index: 4,
-    act: 'place',
-    id: 'pink-brine',
+    id: 'searles-field',
     title: 'The Pink Water',
-    cue: 'Plant the colour. Do not explain it yet — the ending needs it.',
-    seconds: 35,
+    cue: 'Click through the field stills fast. Do not explain the color — the ending needs it.',
+    // Opens on the wide lakebed; four presses park on pink. No film — the old
+    // clip was Boulby, not Searles.
+    seconds: 40,
     stage: 'photo',
     anchor: 'hidden',
     scene: 'none',
     fit: 'cover',
-    photoSrc: '/assets/stand-ins/pink-brine-field.svg',
-    photoAlt: 'A vivid pink brine pool sitting on a white salt flat',
-    headline: 'The water that is left is pink.',
+    photoSrc: '/assets/images/searles-lakebed.jpg',
+    photoAlt: 'The dry salt crust of Searles Lake stretching to distant mountains',
     steps: [
       {
-        label: 'Park the mystery',
+        label: 'Drilling the flat',
+        // Portrait frame in a landscape run — letterbox rather than crop the rig
+        // off the right-hand edge.
+        fit: 'contain',
+        photoSrc: '/assets/images/searles-drilling.jpg',
+        photoAlt:
+          'A drill rig on the Searles Lake salt flat, beside a long line of dark core spoil marked with red flags',
+      },
+      {
+        label: 'Rock art',
+        fit: 'cover',
+        photoSrc: '/assets/images/searles-rock-art.jpg',
+        photoAlt: 'Painted boulder faces among desert scrub near the lake',
+      },
+      {
+        label: 'Pink water',
+        // Portrait pool shot — contain so the color fills without cropping the crust.
+        fit: 'contain',
+        photoSrc: '/assets/images/searles-pink-water.jpg',
+        photoAlt: 'A vivid pink brine pool rimmed with white salt crust',
         headline: 'The water that is left is pink.',
-        supporting: 'Hold on to that colour. We come back to it.',
+      },
+      {
+        label: 'Park the mystery',
+        fit: 'cover',
+        photoSrc: '/assets/images/searles-pink-strands.jpg',
+        photoAlt: 'Close view of pink filaments in shallow brine on the salt flat',
+        headline: 'The water that is left is pink.',
+        supporting: 'Hold on to that color. We come back to it.',
       },
     ],
-    fallbackSrc: '/assets/stand-ins/pink-brine-field.svg',
-    fallbackAlt: 'A vivid pink brine pool sitting on a white salt flat',
   },
 
   // ─── Act 3 · The Zoom ──────────────────────────────────────────────────
   {
-    index: 5,
+    index: 6,
     act: 'zoom',
     id: 'zoom-ladder',
     title: 'Zoom Ladder',
@@ -222,19 +273,17 @@ const BEATS_RAW: BeatDefinition[] = [
         label: 'Reveal the scale',
         showScale: true,
         flash: true,
-        headline: 'Four tenths of a millimetre.',
+        headline: 'Four tenths of a millimeter.',
         supporting: 'About one and a half grains of table salt, side by side.',
       },
     ],
-    fallbackSrc: '/assets/images/zoom/halite-zoom-03.jpg',
-    fallbackAlt: 'Close view of rectangular fluid inclusions in clear salt',
   },
   {
-    index: 6,
+    index: 7,
     act: 'zoom',
     id: 'inclusions',
     title: 'Fluid Inclusions',
-    cue: 'Name the pockets. Every rectangle is a drop of the old lake.',
+    cue: 'Name the pockets only. Water, not life — that comes next.',
     seconds: 30,
     stage: 'zoom',
     anchor: 'hidden',
@@ -247,23 +296,25 @@ const BEATS_RAW: BeatDefinition[] = [
     steps: [
       {
         label: 'Label the pockets',
+        // Fires itself after the inclusion frame lands so the ladder→labels
+        // move reads as one transition (3.8.0 → 3.8.1), not two presses.
+        // Slightly longer than ZoomStack's push so the camera has settled.
+        autoMs: 2000,
         labels: [
           { text: 'trapped lake water', x: 22, y: 30, delayMs: 300 },
           { text: 'sealed for thousands of years', x: 58, y: 68, delayMs: 1100 },
         ],
       },
     ],
-    fallbackSrc: '/assets/images/zoom/halite-zoom-04.jpg',
-    fallbackAlt: 'A dense field of tiny rectangular brine pockets sealed in halite',
   },
 
   // ─── Act 4 · The Life ──────────────────────────────────────────────────
   {
-    index: 7,
+    index: 8,
     act: 'life',
     id: 'reveal',
     title: 'Something Moves',
-    cue: 'Silence. No caption, no headline. Let the room find it themselves.',
+    cue: 'First time you answer the cold open. Silence for five seconds — the first caption fires itself. Let the room find it.',
     seconds: 55,
     stage: 'video',
     anchor: 'hidden',
@@ -273,6 +324,8 @@ const BEATS_RAW: BeatDefinition[] = [
     steps: [
       {
         label: 'First caption',
+        // Lands itself so the presenter can keep watching the room.
+        autoMs: 5000,
         caption: 'Something in there is moving.',
       },
       {
@@ -280,11 +333,9 @@ const BEATS_RAW: BeatDefinition[] = [
         caption: 'That is a living cell, inside the salt.',
       },
     ],
-    fallbackSrc: '/assets/fallbacks/bacteria.jpg',
-    fallbackAlt: 'Fluid inclusions in halite under the microscope',
   },
   {
-    index: 8,
+    index: 9,
     act: 'life',
     id: 'still-the-same-rock',
     title: 'Back to the Rock',
@@ -293,31 +344,9 @@ const BEATS_RAW: BeatDefinition[] = [
     stage: 'anchor',
     anchor: 'full',
     scene: 'none',
-    fit: 'contain',
+    fit: ANCHOR_FIT,
     headline: 'Same rock.',
     supporting: 'You have been looking at it this whole time.',
-    fallbackSrc: ANCHOR,
-    fallbackAlt: ANCHOR_ALT,
-  },
-
-  // ─── Act 5 · The Reach ─────────────────────────────────────────────────
-  {
-    index: 9,
-    act: 'reach',
-    id: 'mars-film',
-    title: 'Searching for Life in Salt Crystals',
-    cue: 'Set it up in one line, then stop talking for two minutes.',
-    seconds: 135,
-    stage: 'video',
-    anchor: 'hidden',
-    scene: 'none',
-    // Burned-in narration text sits close to frame edges — never crop this one.
-    fit: 'contain',
-    videoSrc: '/assets/video/searching-for-life.mp4',
-    poster: '/assets/images/searching-for-life-poster.jpg',
-    audio: true,
-    fallbackSrc: '/assets/images/searching-for-life-poster.jpg',
-    fallbackAlt: 'Title card reading Searching for Life in Salt Crystals',
   },
 
   // ─── Act 6 · The Depth ─────────────────────────────────────────────────
@@ -326,7 +355,7 @@ const BEATS_RAW: BeatDefinition[] = [
     act: 'depth',
     id: 'the-dive',
     title: 'California to the North Sea',
-    cue: 'Reset the room after the film. Get them counting.',
+    cue: 'Reset the room. Get them counting.',
     ask: 'ASK: count me down from five, out loud, everybody.',
     seconds: 45,
     stage: 'scene',
@@ -349,8 +378,6 @@ const BEATS_RAW: BeatDefinition[] = [
         supporting: 'The tunnels run out under the North Sea.',
       },
     ],
-    fallbackSrc: '/assets/images/boulby-surface.jpg',
-    fallbackAlt: 'Surface works of Boulby Mine in the English countryside',
   },
   {
     index: 11,
@@ -366,42 +393,55 @@ const BEATS_RAW: BeatDefinition[] = [
     scenePhase: 'shaft',
     anchor: 'hidden',
     headline: 'Down.',
-    supporting: 'Eleven hundred metres. More than three Eiffel Towers, stacked.',
+    supporting: 'Eleven hundred meters. More than three Eiffel Towers, stacked.',
     steps: [
       {
         label: 'Reach the salt seam',
         scenePhase: 'seam',
         headline: 'Into a sea that dried up 250 million years ago.',
-        supporting: 'Now it is a layer of salt, a kilometre down.',
+        supporting: 'Now it is a layer of salt, a kilometer down.',
       },
     ],
-    fallbackSrc: '/assets/images/boulby-tunnel.jpg',
-    fallbackAlt: 'Researchers walking a lit tunnel deep in Boulby Mine',
   },
   {
     index: 12,
     act: 'depth',
     id: 'salt-world',
     title: 'Salt World',
-    cue: 'Three photos, two presses. Land hard on the darkness.',
-    // Trimmed to help pay for the longer descent. The room is already dark and
-    // already underground by now, so these land faster than they used to.
-    seconds: 34,
+    cue: 'Drive rolls with sound. First press lands the stalactites. Then the green door. Land hard on the darkness.',
+    // Opens on the drive out through the tunnels. First press ends the clip
+    // and holds the scary ceiling still; the next two stills follow. `photoSrc`
+    // is also the fallback if the clip will not play.
+    seconds: 45,
     stage: 'photo',
     anchor: 'hidden',
     scene: 'none',
     fit: 'cover',
     photoSrc: '/assets/images/boulby-stalactites.jpg',
     photoAlt: 'Halite soda-straw stalactites hanging from the mine ceiling',
+    videoSrc: '/assets/video/boulby-drive.mp4',
+    // Runs with the engine and the tunnel noise. 46 seconds against a 45
+    // second beat, so it does not loop — the first press cuts it off long
+    // before the end, and a loop seam under the sound would be audible.
+    audio: true,
+    copyDelayMs: 3000,
     headline: 'Salt grows down here.',
-    supporting: 'Even the ceiling is crystal.',
+    supporting: undefined,
     steps: [
       {
-        label: 'Closed tunnels',
-        photoSrc: '/assets/images/boulby-wood-cribs.jpg',
-        photoAlt: 'Wooden crib supports and mesh in a damaged mine tunnel',
-        headline: 'Some tunnels are closed off.',
-        supporting: 'Ancient water is eating the rock from the inside.',
+        label: 'Ceiling of salt',
+        playVideo: false,
+        photoSrc: '/assets/images/boulby-stalactites.jpg',
+        photoAlt: 'Halite soda-straw stalactites hanging from the mine ceiling',
+        headline: 'Even the ceiling is crystal.',
+        supporting: 'Needles of salt, growing in the dark.',
+      },
+      {
+        label: 'Sealed chamber',
+        photoSrc: '/assets/images/boulby-green-door.jpeg',
+        photoAlt: 'Industrial safe-haven door numbered 17 in a green-lit salt chamber',
+        headline: 'Some chambers are sealed.',
+        supporting: 'Refuge, a kilometer under the North Sea.',
       },
       {
         label: 'Lights off',
@@ -411,8 +451,6 @@ const BEATS_RAW: BeatDefinition[] = [
         supporting: 'Close your eyes. Open them. No difference.',
       },
     ],
-    fallbackSrc: '/assets/images/boulby-darkness.jpg',
-    fallbackAlt: 'Absolute darkness broken only by headlamps',
   },
   {
     index: 13,
@@ -424,7 +462,9 @@ const BEATS_RAW: BeatDefinition[] = [
     stage: 'photo',
     anchor: 'hidden',
     scene: 'none',
-    fit: 'cover',
+    // Portrait in a landscape run. Cover was pinning the crop on the black
+    // ceiling and cutting off the person and the hole.
+    fit: 'contain',
     photoSrc: '/assets/images/boulby-sampling.jpg',
     photoAlt: 'Researchers setting up sampling gear in a salt tunnel',
     videoSrc: '/assets/video/sampling.mp4',
@@ -434,13 +474,17 @@ const BEATS_RAW: BeatDefinition[] = [
       {
         label: 'Roll the drilling clip',
         playVideo: true,
-        caption: 'Drilling into a 250-million-year-old seam.',
+        fit: 'cover',
+        caption: 'Sampling a 250-million-year-old ocean.',
         headline: undefined,
         supporting: undefined,
       },
       {
         label: 'Salt in hand',
         playVideo: false,
+        // Same portrait problem as the opening photo: cover pinned on the
+        // black ceiling and cut the two of them off at the chest.
+        fit: 'contain',
         photoSrc: '/assets/images/boulby-specimen.jpg',
         photoAlt: 'A hand holding a block of clear salt from deep in the mine',
         headline: 'Salt, a mile down.',
@@ -457,15 +501,13 @@ const BEATS_RAW: BeatDefinition[] = [
         supporting: 'Brine from the seam, in a bottle, on a bench.',
       },
     ],
-    fallbackSrc: '/assets/images/boulby-specimen.jpg',
-    fallbackAlt: 'A hand holding a block of clear salt from deep in the mine',
   },
   {
     index: 14,
     act: 'depth',
     id: 'brine-turns-pink',
     title: 'The Brine Turns Pink',
-    cue: 'This is the thesis. Slow down. Let the colour change land.',
+    cue: 'This is the thesis. Slow down. Let the color change land.',
     ask: 'ASK: nothing was added to this bottle. What do you think happened?',
     seconds: 60,
     stage: 'compare',
@@ -476,7 +518,7 @@ const BEATS_RAW: BeatDefinition[] = [
       beforeSrc: '/assets/stand-ins/brine-bottle-field.svg',
       beforeLabel: 'Out of the mine',
       afterSrc: '/assets/stand-ins/brine-bottle-lab.svg',
-      afterLabel: 'Weeks later',
+      afterLabel: 'Hours later',
     },
     comparePhase: 'before',
     headline: 'The brine came out clear.',
@@ -484,21 +526,19 @@ const BEATS_RAW: BeatDefinition[] = [
       {
         label: 'Crossfade to pink',
         comparePhase: 'after',
-        headline: 'Weeks later it was pink.',
+        headline: 'Hours later it was pink.',
         supporting: 'Nothing was added. Something grew.',
       },
       {
         // Aaron: confirm the exact wording you want here. The ending hangs on
         // this line, and it is the claim the cold-open image cashes in.
-        label: 'Name the colour',
+        label: 'Name the color',
         comparePhase: 'after',
         flash: true,
         headline: 'The pink is alive.',
-        supporting: 'That colour is made by microbes that can only live in salt.',
+        supporting: 'That color is made by microbes that can only live in salt.',
       },
     ],
-    fallbackSrc: '/assets/stand-ins/brine-bottle-lab.svg',
-    fallbackAlt: 'A sample bottle of brine, now vivid pink',
   },
 
   // ─── Act 7 · The Return ────────────────────────────────────────────────
@@ -507,12 +547,18 @@ const BEATS_RAW: BeatDefinition[] = [
     act: 'return',
     id: 'hunt',
     title: 'Drive the Microscope',
-    cue: 'Hand the crystal to the room. Take directions. Do not rush this.',
+    cue: 'Hand the crystal to the room, take directions, then let the last three presses carry the room out.',
     ask: 'ASK: you steer. Drag to turn it, scroll to go in, slide the focus. Shout when you see one move.',
-    seconds: 60,
+    // The hunt is about a minute of it; the rest is the pull-back, which runs
+    // itself once each press starts it.
+    seconds: 100,
     stage: 'scene',
     scene: 'hero',
     anchor: 'hidden',
+    // The beat opens in the water, with the cells in shot. The scripted camera
+    // is a loop that is only inside for part of its run, so without this the
+    // opening frame is whichever part of the loop the clock happened to reach.
+    inside: true,
     headline: 'Here is what that looks like from inside.',
     steps: [
       {
@@ -522,14 +568,45 @@ const BEATS_RAW: BeatDefinition[] = [
         supporting: undefined,
       },
       {
-        label: 'Found one',
+        label: 'Found it',
         hunt: true,
-        headline: 'Found one.',
-        supporting: 'One cell, in one drop, in one crystal.',
+        headline: 'Found it.',
+        supporting: 'And a kilometer down, Boulby is teeming with life.',
+      },
+      // ── The way out. One press each, every move runs on its own. ────────
+      {
+        // Takes the controls back and walks the camera out over five seconds.
+        // The room has been inside this thing for a minute — this is the first
+        // time they see it whole.
+        label: 'Pull out to the whole crystal (5s)',
+        hunt: false,
+        // The move starts from wherever the room left the camera, so the hold
+        // has to be released before the pull rather than re-armed under it.
+        inside: false,
+        pullBack: true,
+        ask: 'SAY nothing. Let it fall away.',
+        headline: 'One crystal.',
+        supporting: 'Two millimeters of salt, with an ocean sealed inside.',
+      },
+      {
+        // Cross-dissolves on to the planet at the size the crystal left, then
+        // keeps backing off. Boulby is pinned — we just left the mine.
+        label: 'Out to the planet',
+        scene: 'globe',
+        scenePhase: 'earth-out',
+        headline: 'One planet we know it happens on.',
+        supporting: undefined,
+      },
+      {
+        // Aaron: your line. The picture makes the argument — this is the only
+        // salt with anything living in it that anyone has ever found.
+        label: 'Out to the solar system',
+        scene: 'solar',
+        scenePhase: 'system',
+        headline: 'So we go looking on the others.',
+        supporting: 'Same rock. Same salt. Same question.',
       },
     ],
-    fallbackSrc: '/assets/fallbacks/halite.jpg',
-    fallbackAlt: 'Fluid inclusions inside a halite crystal',
   },
   {
     index: 16,
@@ -541,11 +618,10 @@ const BEATS_RAW: BeatDefinition[] = [
     stage: 'anchor',
     anchor: 'full',
     scene: 'none',
-    fit: 'contain',
+    fit: ANCHOR_FIT,
     headline: 'Look again.',
-    supporting: 'The pink you saw in the very first picture — that was the life.',
-    fallbackSrc: ANCHOR,
-    fallbackAlt: ANCHOR_ALT,
+    supporting:
+      'The pink you saw in the very first picture — that is what we think alien life most likely looks like.',
   },
   {
     index: 17,
@@ -557,11 +633,9 @@ const BEATS_RAW: BeatDefinition[] = [
     stage: 'anchor',
     anchor: 'full',
     scene: 'none',
-    fit: 'contain',
+    fit: ANCHOR_FIT,
     headline: '35 million specimens.',
     supporting: 'Every single one still has something to say.',
-    fallbackSrc: ANCHOR,
-    fallbackAlt: ANCHOR_ALT,
   },
 ]
 
@@ -572,7 +646,6 @@ function resolvePaths(beat: BeatDefinition): BeatDefinition {
     videoSrc: beat.videoSrc ? publicAsset(beat.videoSrc) : undefined,
     poster: beat.poster ? publicAsset(beat.poster) : undefined,
     captionsSrc: beat.captionsSrc ? publicAsset(beat.captionsSrc) : undefined,
-    fallbackSrc: beat.fallbackSrc ? publicAsset(beat.fallbackSrc) : undefined,
     zoom: beat.zoom?.map((f) => ({ ...f, src: publicAsset(f.src) })),
     compare: beat.compare
       ? {
@@ -595,10 +668,22 @@ export const BEAT_COUNT = BEATS.length
 export const ANCHOR_SRC = publicAsset(ANCHOR)
 export const ANCHOR_ALT_TEXT = ANCHOR_ALT
 
+/** Every still the talk can put on screen, so the overlay can warm them all. */
+export const IMAGE_SOURCES: string[] = BEATS.flatMap((beat) =>
+  [
+    beat.photoSrc,
+    beat.poster,
+    beat.compare?.beforeSrc,
+    beat.compare?.afterSrc,
+    ...(beat.steps?.map((step) => step.photoSrc) ?? []),
+    ...(beat.zoom?.map((frame) => frame.src) ?? []),
+  ].filter((src): src is string => Boolean(src))
+)
+
 /** Total stage budget in seconds, used by the HUD pace indicator. */
 export const TALK_SECONDS = BEATS.reduce((sum, b) => sum + b.seconds, 0)
 
-/** Cumulative seconds elapsed before each beat starts, for drift maths. */
+/** Cumulative seconds elapsed before each beat starts, for drift math. */
 export const BEAT_START_SECONDS: number[] = (() => {
   const out: number[] = []
   let running = 0

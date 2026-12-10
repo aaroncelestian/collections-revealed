@@ -22,7 +22,6 @@
   --z-countdown: 9;
   --z-flash: 10;
   --z-fade: 11;
-  --z-fallback: 12;
 }
 
 *,
@@ -51,7 +50,9 @@ body {
 }
 
 #stage-canvas,
-#globe-canvas {
+#globe-canvas,
+#solar-canvas,
+#constellation-root {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -60,6 +61,13 @@ body {
   z-index: 1;
   opacity: 0;
   transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+
+#constellation-root {
+  /* Host for the React Three Fiber constellation island. */
+  overflow: hidden;
+  background: #030303;
 }
 
 .overlay-root {
@@ -74,8 +82,7 @@ body {
 .anchor-layer {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   background: #000;
   transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.4, 0, 0.2, 1),
     border-radius 0.9s ease;
@@ -84,7 +91,11 @@ body {
   transform-origin: 100% 0%;
 }
 
+/* Pinned rather than laid out: an auto-height box would take the picture's own
+   aspect ratio, overflow the layer, and leave `object-fit` with nothing to do. */
 .anchor-layer img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -94,6 +105,22 @@ body {
 .anchor-layer.is-full {
   opacity: 1;
   transform: scale(1);
+}
+
+/* The anchor is the brightest picture in the talk and the copy lands on top of
+   it. Text-shadow alone is not enough against white crystal at stage distance,
+   so the full-frame state carries its own scrim. */
+.anchor-layer.is-full::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.45) 22%,
+    rgba(0, 0, 0, 0) 58%
+  );
 }
 
 /* Parked in the upper-right so the new picture owns the frame but the
@@ -107,7 +134,9 @@ body {
 
 .anchor-layer.is-hidden {
   opacity: 0;
-  transform: scale(1.04);
+  /* No scale punch — scaling up while leaving made the crystal flash on cuts
+     into video (Act 4 → Mars film). */
+  transform: scale(1);
 }
 
 /* ── Copy ───────────────────────────────────────────────────────────── */
@@ -130,6 +159,12 @@ body {
   transition: opacity 0.8s ease, transform 0.8s ease;
 }
 
+/* Beside a right-parked subject (compare bottles): stay in the open left. */
+.beat-copy.is-beside {
+  right: auto;
+  max-width: min(14ch, 36vw);
+}
+
 .beat-copy.is-visible {
   opacity: 1;
   transform: translateY(0);
@@ -139,6 +174,52 @@ body {
   display: block;
   margin-top: 0.55em;
   max-width: 28ch;
+  font-size: var(--type-body);
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+/* Opening plate. Sits where the first copy line will land, so the press that
+   reveals that line simply trades one for the other. */
+.title-card {
+  position: absolute;
+  left: 6vw;
+  right: 6vw;
+  bottom: 10vh;
+  z-index: var(--z-copy);
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.85), 0 0 60px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 1.2s ease, transform 1.2s ease;
+}
+
+.title-card.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.title-eyebrow {
+  font-size: var(--type-label);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title-name {
+  margin-top: 0.15em;
+  max-width: 18ch;
+  font-size: var(--type-hero);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.title-byline {
+  margin-top: 0.5em;
   font-size: var(--type-body);
   font-weight: 400;
   color: var(--ink-muted);
@@ -175,8 +256,7 @@ body {
 .video-layer,
 .zoom-layer,
 .diagram-layer,
-.compare-layer,
-.fallback-layer {
+.compare-layer {
   position: absolute;
   inset: 0;
   display: grid;
@@ -192,6 +272,11 @@ body {
 }
 
 .photo-layer[data-fit='contain'] img {
+  /* Fill the stage, then letterbox. A grid item with height: 100% still
+     grows to the photo's own aspect and pins to the top, which crops a
+     portrait down to its ceiling. */
+  position: absolute;
+  inset: 0;
   object-fit: contain;
 }
 
@@ -204,6 +289,8 @@ body {
 }
 
 .video-layer[data-fit='contain'] video {
+  position: absolute;
+  inset: 0;
   object-fit: contain;
 }
 
@@ -231,6 +318,12 @@ body {
 .diagram-layer.is-visible,
 .compare-layer.is-visible {
   opacity: 1;
+}
+
+/* Stay above the microbe clip while the inclusion ladder punches in. */
+.zoom-layer.is-handing-off {
+  z-index: calc(var(--z-picture) + 1);
+  transition: none;
 }
 
 .video-layer {
@@ -261,9 +354,8 @@ body {
 
 /* ── Zoom ladder ────────────────────────────────────────────────────── */
 
-/* Full bleed. The frames are `cover`, so on any display at least as wide as
-   4:3 the micrograph's full horizontal field spans the box exactly — the
-   scale bar stays honest while the picture fills the screen. */
+/* One shared picture. The world is in micrometers (1px = 1µm) and the camera
+   transform maps the current view onto this box. */
 .zoom-box {
   position: relative;
   width: 100%;
@@ -271,16 +363,19 @@ body {
   overflow: hidden;
 }
 
-.zoom-frame {
+.zoom-world {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.zoom-plate {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  opacity: 0;
-  transform: scale(1);
-  transition: opacity 1.5s ease, transform 1.5s cubic-bezier(0.32, 0, 0.2, 1);
-  will-change: transform, opacity;
+  display: block;
+  pointer-events: none;
 }
 
 /* Top-left is the only corner with nothing else in it: copy sits bottom-left,
@@ -481,31 +576,6 @@ body {
   pointer-events: none;
 }
 
-/* ── Fallback ───────────────────────────────────────────────────────── */
-
-.fallback-layer {
-  z-index: var(--z-fallback);
-  background: var(--deep);
-}
-
-.fallback-layer img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.fallback-copy {
-  position: absolute;
-  left: 6vw;
-  right: 6vw;
-  bottom: 10vh;
-  margin: 0;
-  font-size: var(--type-hero);
-  font-weight: 600;
-  color: var(--accent);
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.8);
-}
-
 /* ── Presenter HUD ──────────────────────────────────────────────────── */
 
 .presenter-hud {
@@ -580,10 +650,154 @@ body {
   border-radius: 3px;
 }
 
+/* WebKit can refuse a keyboard-triggered fullscreen request but always honours
+   a click, so this is the dependable route into fullscreen on Safari. The HUD
+   is pointer-events: none, hence the opt back in. */
+.hud-fullscreen {
+  align-self: flex-start;
+  margin-top: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-fullscreen:hover {
+  color: #fff;
+}
+
+.hud-offline {
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.hud-offline.is-wait {
+  color: #ffe566;
+}
+
+.hud-offline.is-ready {
+  color: #8fe0a0;
+}
+
+.hud-install {
+  align-self: flex-start;
+  margin-top: 0.2rem;
+  padding: 0.2rem 0.45rem;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.hud-install:hover {
+  filter: brightness(1.08);
+}
+
+/* A hidden HUD must not leave an invisible click target on the stage. */
+.presenter-hud.is-hidden .hud-fullscreen,
+.presenter-hud.is-hidden .hud-install {
+  pointer-events: none;
+}
+
+.hud-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  pointer-events: auto;
+}
+
+.hud-act-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.hud-act-keys button {
+  min-width: 1.55rem;
+  padding: 0.18rem 0.35rem;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.hud-act-keys button:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.hud-act-keys button.is-current {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.hud-beat-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.hud-beat-jump-label {
+  flex: none;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.hud-beat-jump select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.2rem 0.35rem;
+  font: inherit;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.hud-beat-jump select:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
 #hud-hint {
   margin-top: 0.3rem;
   color: rgba(255, 255, 255, 0.4);
   font-size: 0.7rem;
+}
+
+.hud-build {
+  color: rgba(255, 255, 255, 0.28);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .presenter-hud.is-hidden {
@@ -638,10 +852,11 @@ body.is-hunting #stage-canvas {
 
 @media (prefers-reduced-motion: reduce) {
   .beat-copy,
+  .title-card,
   .beat-label,
   .photo-layer,
   .video-layer,
-  .zoom-frame,
+  .zoom-world,
   .anchor-layer,
   .compare-after {
     transition: none;

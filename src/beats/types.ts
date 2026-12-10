@@ -36,7 +36,17 @@ export type StageKind =
   | 'scene'
 
 /** Which WebGL scene the canvas renders, if any. */
-export type SceneKind = 'none' | 'hero' | 'globe'
+export type SceneKind = 'none' | 'hero' | 'globe' | 'solar' | 'constellation'
+
+/** Named camera / drawer state inside the mineral constellation intro. */
+export type ConstellationPhase =
+  | 'peri'
+  | 'sky'
+  | 'reveal'
+  | 'cabinets'
+  | 'instrument'
+  | 'turn'
+  | 'dive'
 
 /** Where the Searles Lake crystal sits. It never unmounts, it only moves. */
 export type AnchorPlacement = 'hidden' | 'full' | 'inset'
@@ -49,6 +59,17 @@ export type GlobePhase =
   | 'boulby-surface'
   | 'shaft'
   | 'seam'
+  /** Closing pull-back: the planet fills the frame, then slowly recedes. */
+  | 'earth-out'
+
+/** Named camera state inside SolarSystem. */
+export type SolarPhase = 'earth' | 'system'
+
+/**
+ * A named camera state inside whichever scene the beat has up. Each scene
+ * ignores the names that are not its own.
+ */
+export type ScenePhase = GlobePhase | SolarPhase | ConstellationPhase
 
 export interface BeatLabel {
   text: string
@@ -56,6 +77,14 @@ export interface BeatLabel {
   x: number
   y: number
   delayMs?: number
+}
+
+/** Opening plate: what the talk is and who is giving it. */
+export interface TitleCard {
+  /** Small line above the title, e.g. the series name. */
+  eyebrow?: string
+  title: string
+  byline: string
 }
 
 export interface ComparePair {
@@ -78,6 +107,8 @@ export interface RevealStep {
   headline?: string
   supporting?: string
   labels?: BeatLabel[]
+  /** Set to `undefined` to clear the opening plate on this keypress. */
+  titleCard?: TitleCard
   photoSrc?: string
   photoAlt?: string
   /** Override the beat's framing, e.g. for a portrait photo in a landscape run. */
@@ -92,23 +123,47 @@ export interface RevealStep {
   /** Stage of a multi-part diagram. */
   diagramStage?: number
   comparePhase?: 'before' | 'after'
-  scenePhase?: GlobePhase
+  /**
+   * Swap the WebGL scene mid-beat. The closing pull-back needs it: one beat
+   * runs the crystal, the planet and the solar system in a single move.
+   */
+  scene?: SceneKind
+  scenePhase?: ScenePhase
   /** Hand the live crystal to the room. */
   hunt?: boolean
+  /** Hold the scripted crystal camera in the water inside the inclusion. */
+  inside?: boolean
+  /** Take the crystal back off the room and pull the camera out to the whole specimen. */
+  pullBack?: boolean
   /** Start the beat's video (used when a beat opens on a poster frame). */
   playVideo?: boolean
   /** Pulse the screen as this reveal lands. */
   flash?: boolean
+  /**
+   * Fire this step on its own this many ms after the previous frame lands.
+   * A presenter press still advances immediately and cancels the wait.
+   */
+  autoMs?: number
 }
 
 export interface ZoomFrame {
   src: string
-  /** True width of the frame in micrometres, read off the burned-in bar. */
+  /** True width of the frame in micrometers, read off the burned-in bar. */
   fieldUm: number
   alt: string
-  /** Ken Burns focus point, percent of frame. */
-  originX?: number
-  originY?: number
+  /**
+   * Top-left of this frame in the ladder's shared micrometer space
+   * (origin is the top-left of the widest frame). Frames that sit here
+   * zoom as one picture instead of crossfading.
+   */
+  xUm?: number
+  yUm?: number
+  /**
+   * The stage moved to reach this frame, so it is not a crop of the one before
+   * it. Arriving here dissolves instead of popping the new photograph in at the
+   * end of the push.
+   */
+  crossfade?: boolean
 }
 
 export interface BeatDefinition {
@@ -130,6 +185,7 @@ export interface BeatDefinition {
   headline?: string
   supporting?: string
   labels?: BeatLabel[]
+  titleCard?: TitleCard
 
   photoSrc?: string
   photoAlt?: string
@@ -145,6 +201,11 @@ export interface BeatDefinition {
   captionsSrc?: string
   /** Hold on the poster until a step sets playVideo. */
   holdPoster?: boolean
+  /**
+   * Wait this long before the opening line fades in. Reveal steps ignore it,
+   * so a later keypress still brings its line up immediately.
+   */
+  copyDelayMs?: number
 
   zoom?: ZoomFrame[]
   zoomIndex?: number
@@ -156,14 +217,13 @@ export interface BeatDefinition {
   compare?: ComparePair
   comparePhase?: 'before' | 'after'
 
-  scenePhase?: GlobePhase
+  scenePhase?: ScenePhase
   countFrom?: number
   hunt?: boolean
+  inside?: boolean
+  pullBack?: boolean
 
   steps?: RevealStep[]
-
-  fallbackSrc?: string
-  fallbackAlt?: string
 }
 
 /** Flattened state the overlay renders: beat base with steps 0..n applied. */
@@ -173,6 +233,7 @@ export interface BeatFrame {
   headline?: string
   supporting?: string
   labels?: BeatLabel[]
+  titleCard?: TitleCard
   photoSrc?: string
   photoAlt?: string
   fit: 'cover' | 'contain'
@@ -182,9 +243,14 @@ export interface BeatFrame {
   countFrom?: number
   diagramStage: number
   comparePhase: 'before' | 'after'
-  scenePhase?: GlobePhase
+  scene: SceneKind
+  scenePhase?: ScenePhase
   hunt: boolean
+  inside: boolean
+  pullBack: boolean
   playVideo: boolean
+  /** Opening line only. Reveal steps clear this so a keypress is immediate. */
+  copyDelayMs?: number
 }
 
 /**
@@ -198,6 +264,7 @@ export function resolveFrame(beat: BeatDefinition, stepIndex: number): BeatFrame
     headline: beat.headline,
     supporting: beat.supporting,
     labels: beat.labels,
+    titleCard: beat.titleCard,
     photoSrc: beat.photoSrc,
     photoAlt: beat.photoAlt,
     fit: beat.fit ?? 'cover',
@@ -207,9 +274,13 @@ export function resolveFrame(beat: BeatDefinition, stepIndex: number): BeatFrame
     countFrom: undefined,
     diagramStage: beat.diagramStage ?? 0,
     comparePhase: beat.comparePhase ?? 'before',
+    scene: beat.scene ?? 'none',
     scenePhase: beat.scenePhase,
     hunt: beat.hunt ?? false,
+    inside: beat.inside ?? false,
+    pullBack: beat.pullBack ?? false,
     playVideo: !beat.holdPoster,
+    copyDelayMs: stepIndex < 0 ? beat.copyDelayMs : undefined,
   }
 
   const steps = beat.steps ?? []
@@ -223,6 +294,7 @@ export function resolveFrame(beat: BeatDefinition, stepIndex: number): BeatFrame
     if (has('headline')) frame.headline = step.headline
     if (has('supporting')) frame.supporting = step.supporting
     if (has('labels')) frame.labels = step.labels
+    if (has('titleCard')) frame.titleCard = step.titleCard
     if (has('photoSrc')) frame.photoSrc = step.photoSrc
     if (has('photoAlt')) frame.photoAlt = step.photoAlt
     if (has('fit')) frame.fit = step.fit!
@@ -231,8 +303,11 @@ export function resolveFrame(beat: BeatDefinition, stepIndex: number): BeatFrame
     if (has('showScale')) frame.showScale = step.showScale!
     if (has('diagramStage')) frame.diagramStage = step.diagramStage!
     if (has('comparePhase')) frame.comparePhase = step.comparePhase!
+    if (has('scene')) frame.scene = step.scene!
     if (has('scenePhase')) frame.scenePhase = step.scenePhase
     if (has('hunt')) frame.hunt = step.hunt!
+    if (has('inside')) frame.inside = step.inside!
+    if (has('pullBack')) frame.pullBack = step.pullBack!
     if (has('playVideo')) frame.playVideo = step.playVideo!
     // Countdown only belongs to the step that fired it, never to later ones.
     frame.countFrom = i === stepIndex ? step.countFrom : undefined

@@ -10,7 +10,7 @@ import * as THREE from 'three'
  *
  * The palette is deliberately a muted cartographic Earth rather than a
  * satellite one. Two reasons: the stage is near-black behind elegant type and a
- * saturated globe fights it, and land colour here is a function of latitude
+ * saturated globe fights it, and land color here is a function of latitude
  * alone, so anything more literal would be quietly making up biomes.
  */
 
@@ -40,7 +40,7 @@ const BORDER = '#cfe0ea'
 const ICE = '#e9eff3'
 
 /**
- * Land colour by latitude. Approximate zonal biomes — ice, tundra, boreal,
+ * Land color by latitude. Approximate zonal biomes — ice, tundra, boreal,
  * temperate, the two arid belts, tropics — mirrored across the equator.
  */
 const LAND_BY_LAT: Array<[number, string]> = [
@@ -213,14 +213,30 @@ function landGradient(ctx: CanvasRenderingContext2D, h: number) {
 /** Yields to the browser so a half-second of painting never blocks a keypress. */
 const breathe = () => new Promise<void>((r) => setTimeout(r, 0))
 
-export async function buildWorldTextures(anisotropy: number): Promise<WorldTextureSet> {
+let cached: Promise<WorldTextureSet> | null = null
+
+/**
+ * One painted Earth for the whole talk.
+ *
+ * The globe and the solar system are separate scenes on separate canvases, and
+ * the closing move cross-dissolves one into the other — so they have to be the
+ * same Earth, down to the pixel. Sharing the textures also keeps the half
+ * second of Canvas2D work off the second scene's boot. The first caller's
+ * anisotropy wins; later callers get what it built.
+ */
+export function buildWorldTextures(anisotropy: number): Promise<WorldTextureSet> {
+  cached ??= paintWorldTextures(anisotropy)
+  return cached
+}
+
+async function paintWorldTextures(anisotropy: number): Promise<WorldTextureSet> {
   const world = ((await import('./world-data.json')) as { default: WorldData }).default
 
   const land = pathFor(world.land, COLOR_W, COLOR_H)
   const lakes = pathFor(world.lakes, COLOR_W, COLOR_H)
   const borders = linePathFor(world.borders, COLOR_W, COLOR_H)
 
-  // ── Colour ────────────────────────────────────────────────────────────
+  // ── Color ────────────────────────────────────────────────────────────
   const { c: colorCanvas, ctx } = canvas2d(COLOR_W, COLOR_H)
 
   const oceanGrad = ctx.createLinearGradient(0, 0, 0, COLOR_H)
