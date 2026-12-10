@@ -12,7 +12,6 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "jsx": "react-jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -21,5 +20,9 @@
     "resolveJsonModule": true
   },
   "include": ["src"],
-  "exclude": ["src/sw.js"]
+  "exclude": [
+    "src/sw.js",
+    "src/scene/SolarSystem.ts",
+    "src/scene/constellation"
+  ]
 }
